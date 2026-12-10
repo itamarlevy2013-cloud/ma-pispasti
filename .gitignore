@@ -1,0 +1,19 @@
+# Secrets: the API key lives only here
+.env
+.env.*
+!.env.example
+
+# Real chat exports must never enter Git.
+# All .txt files are ignored except the requirements file and the made-up demo chats.
+*.txt
+!requirements*.txt
+!samples/demo_*.txt
+chats/
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
