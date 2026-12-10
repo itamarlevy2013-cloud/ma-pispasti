@@ -2,7 +2,21 @@
 
 כלי שמקבל קובץ ייצוא של צ'אט וואטסאפ (txt) ומחזיר דף סיכום אחד: אירועים ותאריכים, מה להביא/לשלם/לאשר ועד מתי, שאלות שהופנו אליי ולא עניתי, והחלטות.
 
-## מצב: שלב 1 (פרסר)
+## מצב: שלב 2 (פרסר + סיכום עם Claude)
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env        # ולהכניס את המפתח
+python -m mapispasti.summarize samples/demo_android.txt --me "דנה כהן" --since 2026-12-01 --out summary.json
+python -m mapispasti.summarize samples/demo_android.txt --me "דנה כהן" --dry-run   # רק להציג מה יישלח
+```
+
+- מודל: `claude-sonnet-5-5`, עם פלט JSON מובנה (structured outputs) לפי סכמה קבועה, ו-fallback בצד השרת אם המודל מסרב.
+- כל הודעה נשלחת עם המספר, התאריך והיום בשבוע שלה, כך ש"מחר" ו"יום ג' הבא" מחושבים לפי תאריך ההודעה.
+- לכל פריט מצורפות ההודעות המקוריות (`sources`) מהקובץ עצמו, לפי המספרים שהמודל ציין.
+- 40 הודעות שקדמו לתאריך ההתחלה נשלחות כ"הקשר" בלבד.
+
+### שלב 1
 
 ```bash
 python -m mapispasti.parser samples/demo_android.txt   # הצגת ההודעות שזוהו
