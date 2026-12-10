@@ -182,7 +182,11 @@ def test_claude_code_is_default_and_builds_safe_command():
     assert flag("--model") == "claude-sonnet-5-5"
     assert json.loads(flag("--json-schema")) == S.SCHEMA
     assert flag("--tools") == ""                     # no tools at all
-    assert flag("--system-prompt") == S.SYSTEM_PROMPT
+    # Windows-safe command line: every argument is short, single-line ASCII without cmd.exe specials
+    for arg in cmd[1:]:
+        assert arg.isascii() and not any(c in arg for c in "\n<>&|^%"), arg[:80]
+    assert flag("--system-prompt") == S.CLI_SYSTEM_PROMPT
+    assert kwargs["input"].startswith("<instructions>") and S.SYSTEM_PROMPT in kwargs["input"]
     assert "--no-session-persistence" in cmd and "--strict-mcp-config" in cmd
     assert "דנה כהן" in kwargs["input"]              # chat goes via stdin, not the command line
     assert kwargs["cwd"] and kwargs["timeout"] == S.CLI_TIMEOUT

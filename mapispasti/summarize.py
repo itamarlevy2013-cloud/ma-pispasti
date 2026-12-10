@@ -226,6 +226,17 @@ def make_client():
     return anthropic.Anthropic()
 
 
+CLI_SYSTEM_PROMPT = (
+    "You summarize exported WhatsApp chats. Follow the instructions given at the start of the "
+    "user message exactly, and answer only with the requested JSON."
+)
+
+
+def cli_stdin(user_message: str) -> str:
+    """The instructions plus the request, as sent to `claude -p` on stdin."""
+    return f"<instructions>\n{SYSTEM_PROMPT}</instructions>\n\n{user_message}"
+
+
 def call_claude_code(user_message: str, runner=None) -> CallResult:
     """Run the request through the local Claude Code CLI (`claude -p`).
 
@@ -242,13 +253,16 @@ def call_claude_code(user_message: str, runner=None) -> CallResult:
             "Claude Code לא נמצא במחשב. התקינו אותו (https://claude.com/claude-code), "
             "הריצו פעם אחת `claude` והתחברו לחשבון."
         )
+    # Windows note: `claude` may be a .cmd wrapper, and cmd.exe mangles arguments that
+    # contain newlines, < > & | or non-ASCII text. So the command line carries only
+    # short ASCII-safe values; the long instructions go through stdin with the chat.
     cmd = [
         exe or "claude", "-p",
         "--output-format", "json",
-        "--json-schema", json.dumps(SCHEMA, ensure_ascii=False),
+        "--json-schema", json.dumps(SCHEMA, ensure_ascii=True),  # \uXXXX escapes: pure ASCII
         "--model", MODEL,
         "--effort", "high",
-        "--system-prompt", SYSTEM_PROMPT,
+        "--system-prompt", CLI_SYSTEM_PROMPT,
         "--tools", "",                 # no tools: it only reads the chat and answers
         "--strict-mcp-config",         # ignore the user's MCP servers
         "--no-session-persistence",    # don't keep the chat in Claude Code's history
@@ -257,8 +271,8 @@ def call_claude_code(user_message: str, runner=None) -> CallResult:
     # Run in an empty folder so no CLAUDE.md or project settings are picked up.
     with tempfile.TemporaryDirectory() as tmp:
         try:
-            proc = run(cmd, input=user_message, capture_output=True, text=True,
-                       encoding="utf-8", cwd=tmp, timeout=CLI_TIMEOUT)
+            proc = run(cmd, input=cli_stdin(user_message), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", cwd=tmp, timeout=CLI_TIMEOUT)
         except subprocess.TimeoutExpired as e:
             raise SummaryError("Claude Code לא סיים בזמן. נסו תאריך התחלה מאוחר יותר.") from e
     try:
