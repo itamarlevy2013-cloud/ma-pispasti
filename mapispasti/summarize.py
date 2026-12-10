@@ -4,8 +4,9 @@ Flow:
   1. build_transcript(): the messages as numbered lines, each with its own date
      and weekday, so Claude can resolve "מחר" / "יום ג' הבא" relative to the
      message that said it (never relative to today).
-  2. call_claude(): one streaming request with a JSON schema (structured outputs),
-     so the answer always matches the schema below.
+  2. call_claude_code() (default: the local `claude -p`, on the Claude subscription)
+     or call_api() (Anthropic API key, billed separately). Both ask for JSON that
+     matches SCHEMA (structured outputs).
   3. enrich(): attach the original message (quote) to each item by its id, drop
      ids that do not exist, and add weekday names.
 """
@@ -22,7 +23,9 @@ from .parser import Message, ParsedChat
 
 MODEL = "claude-sonnet-5-5"
 MAX_TOKENS = 32000
-CONTEXT_MESSAGES = 40  # earlier messages sent (marked as context) before the chosen start date
+CONTEXT_MESSAGES = 40
+CLI_TIMEOUT = 600  # seconds
+ENGINES = ("claude-code", "api")  # earlier messages sent (marked as context) before the chosen start date
 
 WEEKDAYS_HE = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]  # date.weekday() order
 
@@ -223,7 +226,76 @@ def make_client():
     return anthropic.Anthropic()
 
 
-def call_claude(user_message: str, client=None) -> CallResult:
+def call_claude_code(user_message: str, runner=None) -> CallResult:
+    """Run the request through the local Claude Code CLI (`claude -p`).
+
+    Uses the Claude subscription the CLI is logged in with: no API key and no
+    separate API billing. The CLI validates the answer against SCHEMA itself.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    exe = shutil.which("claude")
+    if runner is None and exe is None:
+        raise SummaryError(
+            "Claude Code לא נמצא במחשב. התקינו אותו (https://claude.com/claude-code), "
+            "הריצו פעם אחת `claude` והתחברו לחשבון."
+        )
+    cmd = [
+        exe or "claude", "-p",
+        "--output-format", "json",
+        "--json-schema", json.dumps(SCHEMA, ensure_ascii=False),
+        "--model", MODEL,
+        "--effort", "high",
+        "--system-prompt", SYSTEM_PROMPT,
+        "--tools", "",                 # no tools: it only reads the chat and answers
+        "--strict-mcp-config",         # ignore the user's MCP servers
+        "--no-session-persistence",    # don't keep the chat in Claude Code's history
+    ]
+    run = runner or subprocess.run
+    # Run in an empty folder so no CLAUDE.md or project settings are picked up.
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            proc = run(cmd, input=user_message, capture_output=True, text=True,
+                       encoding="utf-8", cwd=tmp, timeout=CLI_TIMEOUT)
+        except subprocess.TimeoutExpired as e:
+            raise SummaryError("Claude Code לא סיים בזמן. נסו תאריך התחלה מאוחר יותר.") from e
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        detail = (proc.stderr or proc.stdout or "").strip()[:500]
+        raise SummaryError(f"Claude Code החזיר שגיאה: {detail or 'ללא פלט'}") from e
+
+    if out.get("is_error") or out.get("subtype") != "success":
+        detail = out.get("result") or out.get("subtype") or "שגיאה לא ידועה"
+        if "login" in str(detail).lower() or "auth" in str(detail).lower():
+            detail = f"{detail} (הריצו `claude` במסוף והתחברו לחשבון)"
+        raise SummaryError(f"Claude Code נכשל: {detail}")
+    if out.get("stop_reason") == "refusal":
+        raise SummaryError("המודל סירב לסכם את הצ'אט.")
+
+    data = out.get("structured_output")
+    if data is None:
+        try:
+            data = json.loads(out.get("result") or "")
+        except json.JSONDecodeError as e:
+            raise SummaryError("התשובה מ-Claude Code אינה JSON תקין.") from e
+
+    usage = out.get("usage") or {}
+    models = list((out.get("modelUsage") or {}).keys())
+    return CallResult(
+        data=data,
+        model=models[0] if models else MODEL,
+        input_tokens=(usage.get("input_tokens") or 0)
+        + (usage.get("cache_creation_input_tokens") or 0)
+        + (usage.get("cache_read_input_tokens") or 0),
+        output_tokens=usage.get("output_tokens") or 0,
+    )
+
+
+def call_api(user_message: str, client=None) -> CallResult:
+    """Run the request through the Anthropic API (needs ANTHROPIC_API_KEY, billed separately)."""
     import anthropic
 
     client = client or make_client()
@@ -326,13 +398,21 @@ def enrich(data: dict, chat: ParsedChat) -> dict:
     return out
 
 
-def summarize(chat: ParsedChat, me: str, start: date | None = None, client=None) -> dict:
+def summarize(chat: ParsedChat, me: str, start: date | None = None, *,
+              engine: str = "claude-code", client=None, runner=None) -> dict:
+    """engine: "claude-code" (subscription, default) or "api" (API key, billed separately)."""
     if me not in chat.senders():
         raise SummaryError(f"השם \"{me}\" לא נמצא בצ'אט. שמות אפשריים: {', '.join(chat.senders())}")
     transcript, period = build_transcript(chat, start)
     if not period:
         raise SummaryError("אין הודעות מהתאריך שנבחר.")
-    result = call_claude(build_user_message(transcript, me, start, period), client=client)
+    message = build_user_message(transcript, me, start, period)
+    if engine == "claude-code":
+        result = call_claude_code(message, runner=runner)
+    elif engine == "api":
+        result = call_api(message, client=client)
+    else:
+        raise SummaryError(f"מנוע לא מוכר: {engine}")
     summary = enrich(result.data, chat)
     summary["meta"] = {
         "me": me,
@@ -340,6 +420,7 @@ def summarize(chat: ParsedChat, me: str, start: date | None = None, client=None)
         "first_message": period[0].timestamp.isoformat(timespec="minutes"),
         "last_message": period[-1].timestamp.isoformat(timespec="minutes"),
         "message_count": len(period),
+        "engine": engine,
         "model": result.model,
         "input_tokens": result.input_tokens,
         "output_tokens": result.output_tokens,
@@ -360,6 +441,8 @@ def _main() -> None:
     ap.add_argument("--me", required=True, help="השם שלי כפי שהוא מופיע בצ'אט")
     ap.add_argument("--since", help="תאריך התחלה YYYY-MM-DD")
     ap.add_argument("--out", help="קובץ פלט JSON (ברירת מחדל: הדפסה למסך)")
+    ap.add_argument("--engine", choices=ENGINES, default="claude-code",
+                    help="claude-code: דרך המנוי (ברירת מחדל) | api: מפתח API בתשלום נפרד")
     ap.add_argument("--dry-run", action="store_true", help="רק להציג את מה שיישלח, בלי לקרוא ל-API")
     args = ap.parse_args()
 
@@ -370,7 +453,8 @@ def _main() -> None:
         print(SYSTEM_PROMPT, "\n-----\n", build_user_message(transcript, args.me, start, period))
         return
     try:
-        summary = summarize(chat, args.me, start)
+        print("מסכם... (זה יכול לקחת דקה או שתיים)", file=sys.stderr)
+        summary = summarize(chat, args.me, start, engine=args.engine)
     except SummaryError as e:
         sys.exit(f"שגיאה: {e}")
     out = json.dumps(summary, ensure_ascii=False, indent=2)

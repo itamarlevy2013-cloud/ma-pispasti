@@ -71,7 +71,7 @@ MODEL_ANSWER = {
 
 def test_request_uses_model_schema_and_fallback():
     client = FakeClient(MODEL_ANSWER)
-    S.summarize(CHAT, "דנה כהן", date(2026, 12, 1), client=client)
+    S.summarize(CHAT, "דנה כהן", date(2026, 12, 1), engine="api", client=client)
     call = client.calls[0]
     assert call["model"] == "claude-sonnet-5-5"
     assert call["output_config"]["format"] == {"type": "json_schema", "schema": S.SCHEMA}
@@ -98,7 +98,7 @@ def test_transcript_without_start_has_no_context():
 
 
 def test_enrich_attaches_quotes_and_validates():
-    out = S.summarize(CHAT, "דנה כהן", date(2026, 12, 1), client=FakeClient(MODEL_ANSWER))
+    out = S.summarize(CHAT, "דנה כהן", date(2026, 12, 1), engine="api", client=FakeClient(MODEL_ANSWER))
     trip, meeting, broken = out["events"]          # sorted by date, undated last
     assert trip["date"] == "2026-12-10" and trip["date_weekday"] == "יום חמישי"
     assert trip["sources"][0]["text"].startswith("הודעה חשובה מבית הספר")
@@ -116,24 +116,24 @@ def test_enrich_attaches_quotes_and_validates():
 def test_unknown_name_is_rejected_before_calling_api():
     client = FakeClient(MODEL_ANSWER)
     with pytest.raises(S.SummaryError, match="לא נמצא"):
-        S.summarize(CHAT, "מישהו אחר", client=client)
+        S.summarize(CHAT, "מישהו אחר", engine="api", client=client)
     assert client.calls == []
 
 
 def test_no_messages_after_start():
     with pytest.raises(S.SummaryError, match="אין הודעות"):
-        S.summarize(CHAT, "דנה כהן", date(2027, 1, 1), client=FakeClient(MODEL_ANSWER))
+        S.summarize(CHAT, "דנה כהן", date(2027, 1, 1), engine="api", client=FakeClient(MODEL_ANSWER))
 
 
 @pytest.mark.parametrize("stop,match", [("refusal", "סירב"), ("max_tokens", "נקטע")])
 def test_bad_stop_reasons(stop, match):
     with pytest.raises(S.SummaryError, match=match):
-        S.summarize(CHAT, "דנה כהן", client=FakeClient(MODEL_ANSWER, stop_reason=stop))
+        S.summarize(CHAT, "דנה כהן", engine="api", client=FakeClient(MODEL_ANSWER, stop_reason=stop))
 
 
 def test_invalid_json():
     with pytest.raises(S.SummaryError, match="JSON"):
-        S.summarize(CHAT, "דנה כהן", client=FakeClient(text="{oops"))
+        S.summarize(CHAT, "דנה כהן", engine="api", client=FakeClient(text="{oops"))
 
 
 def test_schema_is_strict():
@@ -146,3 +146,64 @@ def test_schema_is_strict():
         if node.get("type") == "array":
             walk(node["items"])
     walk(S.SCHEMA)
+
+
+# ---------- Claude Code engine (subscription) ----------
+
+class FakeRunner:
+    """Stands in for subprocess.run(["claude", "-p", ...])."""
+
+    def __init__(self, out: dict | None = None, stdout: str | None = None, stderr: str = ""):
+        self.stdout = stdout if stdout is not None else json.dumps(out, ensure_ascii=False)
+        self.stderr = stderr
+        self.calls = []
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append((cmd, kwargs))
+        return SimpleNamespace(stdout=self.stdout, stderr=self.stderr, returncode=0)
+
+
+def cli_success(data):
+    return {
+        "type": "result", "subtype": "success", "is_error": False, "stop_reason": "end_turn",
+        "result": json.dumps(data, ensure_ascii=False), "structured_output": data,
+        "usage": {"input_tokens": 3, "cache_creation_input_tokens": 4000, "cache_read_input_tokens": 0,
+                  "output_tokens": 900},
+        "modelUsage": {"claude-sonnet-5-5": {}},
+    }
+
+
+def test_claude_code_is_default_and_builds_safe_command():
+    runner = FakeRunner(cli_success(MODEL_ANSWER))
+    out = S.summarize(CHAT, "דנה כהן", date(2026, 12, 1), runner=runner)
+    cmd, kwargs = runner.calls[0]
+    assert cmd[1] == "-p"
+    flag = lambda name: cmd[cmd.index(name) + 1]
+    assert flag("--model") == "claude-sonnet-5-5"
+    assert json.loads(flag("--json-schema")) == S.SCHEMA
+    assert flag("--tools") == ""                     # no tools at all
+    assert flag("--system-prompt") == S.SYSTEM_PROMPT
+    assert "--no-session-persistence" in cmd and "--strict-mcp-config" in cmd
+    assert "דנה כהן" in kwargs["input"]              # chat goes via stdin, not the command line
+    assert kwargs["cwd"] and kwargs["timeout"] == S.CLI_TIMEOUT
+    assert out["meta"]["engine"] == "claude-code"
+    assert out["meta"]["input_tokens"] == 4003 and out["meta"]["output_tokens"] == 900
+    assert out["events"][0]["sources"][0]["id"] == 22
+
+
+def test_claude_code_falls_back_to_result_text():
+    data = cli_success(MODEL_ANSWER)
+    del data["structured_output"]
+    out = S.summarize(CHAT, "דנה כהן", runner=FakeRunner(data))
+    assert len(out["decisions"]) == 1
+
+
+def test_claude_code_not_logged_in():
+    err = {"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in · Please run /login"}
+    with pytest.raises(S.SummaryError, match="התחברו"):
+        S.summarize(CHAT, "דנה כהן", runner=FakeRunner(err))
+
+
+def test_claude_code_garbage_output():
+    with pytest.raises(S.SummaryError, match="boom"):
+        S.summarize(CHAT, "דנה כהן", runner=FakeRunner(stdout="", stderr="boom"))
