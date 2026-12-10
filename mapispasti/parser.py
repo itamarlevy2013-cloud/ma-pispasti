@@ -258,13 +258,35 @@ def _raw_suffix(raw_line: str, clean_rest: str) -> str:
     return clean_rest
 
 
-def parse_file(path: str | Path) -> ParsedChat:
-    data = Path(path).read_bytes()
+def _decode(data: bytes) -> str:
     try:
-        text = data.decode("utf-8-sig")
+        return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        text = data.decode("cp1255")  # old Hebrew Windows encoding
-    return parse_text(text)
+        return data.decode("cp1255")  # old Hebrew Windows encoding
+
+
+def parse_bytes(data: bytes) -> ParsedChat:
+    """Parse a raw upload: the .txt export itself, or the .zip WhatsApp makes
+    when exporting (the chat is the .txt inside, e.g. _chat.txt)."""
+    if data[:4] == b"PK\x03\x04":
+        import io
+        import zipfile
+
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                txts = [n for n in zf.namelist() if n.lower().endswith(".txt") and not n.startswith("__MACOSX")]
+                if not txts:
+                    raise ChatParseError("בקובץ ה-zip אין קובץ txt של צ'אט")
+                # prefer iPhone's _chat.txt, then the largest .txt
+                txts.sort(key=lambda n: (not n.endswith("_chat.txt"), -zf.getinfo(n).file_size))
+                data = zf.read(txts[0])
+        except zipfile.BadZipFile as e:
+            raise ChatParseError("קובץ ה-zip פגום") from e
+    return parse_text(_decode(data))
+
+
+def parse_file(path: str | Path) -> ParsedChat:
+    return parse_bytes(Path(path).read_bytes())
 
 
 def _main() -> None:

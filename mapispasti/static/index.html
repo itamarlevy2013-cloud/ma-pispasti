@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מה פספסתי?</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1>מה פספסתי?</h1>
+    <p class="tagline">גוררים ייצוא של צ'אט וואטסאפ ומקבלים דף אחד: תאריכים, מה לעשות ועד מתי, שאלות שמחכות לך והחלטות.</p>
+  </header>
+
+  <main>
+    <!-- 1. upload -->
+    <section id="step-upload" class="panel">
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept=".txt,.zip,text/plain,application/zip" hidden>
+        <span class="drop-icon" aria-hidden="true">⬇</span>
+        <span class="drop-title">גררו לכאן את קובץ הייצוא</span>
+        <span class="drop-sub">קובץ txt או zip, או <u>לחצו לבחירת קובץ</u></span>
+      </label>
+      <details class="help">
+        <summary>איך מייצאים צ'אט מוואטסאפ?</summary>
+        <ol>
+          <li>פותחים את הקבוצה או הצ'אט בוואטסאפ.</li>
+          <li><b>אנדרואיד:</b> ⋮ ← עוד ← ייצוא צ'אט. <b>אייפון:</b> לוחצים על שם הקבוצה ← ייצוא צ'אט.</li>
+          <li>בוחרים <b>ללא מדיה</b>, ושולחים את הקובץ לעצמכם (למשל במייל) ושומרים אותו במחשב.</li>
+        </ol>
+        <p class="muted">הקובץ נשאר במחשב שלכם. רק טקסט ההודעות נשלח ל-Claude לצורך הסיכום.</p>
+      </details>
+    </section>
+
+    <!-- 2. options -->
+    <section id="step-options" class="panel" hidden>
+      <div class="file-line">
+        <span id="file-name" class="file-name"></span>
+        <span id="file-stats" class="muted"></span>
+        <button id="change-file" class="link" type="button">קובץ אחר</button>
+      </div>
+      <form id="options" class="options">
+        <label class="field">
+          <span>מי את/ה בצ'אט?</span>
+          <select id="me" required></select>
+        </label>
+        <label class="field">
+          <span>לסכם מתאריך</span>
+          <input id="since" type="date" required>
+          <span id="since-label" class="since-label"></span>
+          <span class="quick">
+            <button type="button" data-days="3">3 ימים</button>
+            <button type="button" data-days="7">שבוע</button>
+            <button type="button" data-days="30">חודש</button>
+            <button type="button" data-days="all">הכל</button>
+          </span>
+        </label>
+        <button id="go" class="primary" type="submit">סכמו לי</button>
+      </form>
+    </section>
+
+    <!-- 3. loading -->
+    <section id="step-loading" class="panel loading" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Claude קורא את הצ'אט... <span id="elapsed">0</span> שניות</p>
+      <p class="muted">בדרך כלל לוקח חצי דקה עד שתי דקות.</p>
+    </section>
+
+    <!-- errors -->
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <!-- 4. summary -->
+    <section id="summary" hidden>
+      <div class="summary-head">
+        <div>
+          <h2 id="summary-title"></h2>
+          <p id="summary-sub" class="muted"></p>
+        </div>
+        <div class="actions">
+          <button id="print" type="button">הדפסה</button>
+          <button id="again" type="button">סיכום חדש</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <article class="card sec-events">
+          <h3><span aria-hidden="true">📅</span> תאריכים ואירועים <span class="count" id="count-events"></span></h3>
+          <ul id="list-events" class="items"></ul>
+        </article>
+        <article class="card sec-actions">
+          <h3><span aria-hidden="true">✅</span> מה צריך לעשות ועד מתי <span class="count" id="count-actions"></span></h3>
+          <ul id="list-actions" class="items"></ul>
+        </article>
+        <article class="card sec-questions">
+          <h3><span aria-hidden="true">❓</span> שאלות שמחכות לתשובה ממך <span class="count" id="count-questions"></span></h3>
+          <ul id="list-questions" class="items"></ul>
+        </article>
+        <article class="card sec-decisions">
+          <h3><span aria-hidden="true">🤝</span> החלטות שהתקבלו <span class="count" id="count-decisions"></span></h3>
+          <ul id="list-decisions" class="items"></ul>
+        </article>
+      </div>
+      <p id="summary-foot" class="foot muted"></p>
+    </section>
+  </main>
+</body>
+</html>
