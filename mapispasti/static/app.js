@@ -252,6 +252,8 @@ function fill(listId, countId, items, render, emptyText) {
 }
 
 function renderSummary(s) {
+  lastSummary = s;
+  show("cal-panel", false);
   const m = s.meta;
   $("summary-title").textContent = m.since ? `מה פספסת מאז ${fullDate(m.since)}` : "מה פספסת בצ'אט";
   $("summary-sub").replaceChildren("בשביל ", el("bdi", {}, m.me), ` · ${m.message_count} הודעות מ-${stamp(m.first_message)} עד ${stamp(m.last_message)}`);
@@ -267,6 +269,83 @@ function renderSummary(s) {
   show("summary");
   $("summary").scrollIntoView({ behavior: "smooth", block: "start" });
 }
+
+// ---------- step 4: calendar export (.ics)
+let lastSummary = null;
+
+function sourceText(item) {
+  return item.sources.map((s) => `${s.sender || "הודעת מערכת"} (${stamp(s.timestamp)}): ${s.text}`).join("\n\n");
+}
+
+/** Everything with a date, as calendar entries. */
+function calendarEntries(s) {
+  const out = [];
+  for (const e of s.events) {
+    if (!e.date) continue;
+    out.push({
+      title: e.title, date: e.date, time: e.time, location: e.location,
+      description: [e.details, e.date_note && `חישוב התאריך: ${e.date_note}`, "מתוך הצ'אט:", sourceText(e)]
+        .filter(Boolean).join("\n"),
+    });
+  }
+  for (const a of s.action_items) {
+    if (!a.deadline_date) continue;
+    out.push({
+      title: `⏰ ${TYPE_LABEL[a.type] || "לעשות"}: ${a.what}`, date: a.deadline_date, time: a.deadline_time,
+      location: null,
+      description: [a.deadline_expression && `מועד: ${a.deadline_expression}`, a.status_hint,
+        a.date_note && `חישוב התאריך: ${a.date_note}`, "מתוך הצ'אט:", sourceText(a)].filter(Boolean).join("\n"),
+    });
+  }
+  return out.sort((x, y) => (x.date + (x.time || "")).localeCompare(y.date + (y.time || "")));
+}
+
+function openCalendar() {
+  const entries = calendarEntries(lastSummary);
+  const list = $("cal-list");
+  $("cal-msg").textContent = "";
+  if (!entries.length) {
+    list.replaceChildren(el("li", { class: "empty" }, "אין בסיכום פריטים עם תאריך."));
+    $("cal-download").disabled = true;
+  } else {
+    $("cal-download").disabled = false;
+    list.replaceChildren(...entries.map((en, i) => {
+      const past = en.date < todayISO();
+      const box = el("input", { type: "checkbox", "data-i": i });
+      box.checked = !past;
+      return el("li", {},
+        el("label", { class: past ? "past" : null }, box,
+          el("span", { class: "cal-when" }, `${fullDate(en.date)}${en.time ? ` ${en.time}` : ""}`),
+          el("span", {}, en.title, past ? " (עבר)" : "")));
+    }));
+  }
+  list.entries = entries;
+  show("cal-panel");
+  $("cal-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function downloadCalendar() {
+  const list = $("cal-list");
+  const items = [...list.querySelectorAll("input[type=checkbox]:checked")].map((b) => list.entries[Number(b.dataset.i)]);
+  if (!items.length) { $("cal-msg").textContent = "לא סומן אף פריט."; return; }
+  try {
+    const res = await fetch("/api/ics", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }),
+    });
+    if (!res.ok) throw new Error(((await res.json().catch(() => null)) || {}).error || `שגיאה (${res.status})`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = el("a", { href: url, download: "ma-pispasti.ics" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    $("cal-msg").textContent = `ירד קובץ עם ${items.length} פריטים. פתחו אותו כדי להוסיף ליומן.`;
+  } catch (err) {
+    $("cal-msg").textContent = err.message;
+  }
+}
+
+$("cal-open").addEventListener("click", openCalendar);
+$("cal-close").addEventListener("click", () => show("cal-panel", false));
+$("cal-download").addEventListener("click", downloadCalendar);
 
 // ---------- print: open all sources first
 $("print").addEventListener("click", () => window.print());

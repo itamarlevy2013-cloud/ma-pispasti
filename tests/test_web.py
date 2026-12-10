@@ -111,3 +111,13 @@ def test_blocks_other_websites(server):
     assert status == 403
     status, _, _ = request(base + "/", headers={"Host": "evil.example"})
     assert status == 403
+
+
+def test_ics_download(server):
+    base, _ = server
+    body = json.dumps({"items": [{"title": "טיול", "date": "2026-12-10", "time": "07:30"}]}).encode()
+    status, data, headers = request(base + "/api/ics", body, {"Content-Type": "application/json"})
+    assert status == 200 and headers["Content-Type"].startswith("text/calendar")
+    assert "attachment" in headers["Content-Disposition"]
+    assert "SUMMARY:טיול" in data.decode("utf-8")
+    assert post_json(base, "/api/ics", {"items": []})[0] == 400

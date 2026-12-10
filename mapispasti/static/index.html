@@ -78,8 +78,20 @@
           <p id="summary-sub" class="muted"></p>
         </div>
         <div class="actions">
+          <button id="cal-open" type="button">📅 הוספה ליומן</button>
           <button id="print" type="button">הדפסה</button>
           <button id="again" type="button">סיכום חדש</button>
+        </div>
+      </div>
+
+      <div id="cal-panel" class="panel cal-panel" hidden>
+        <h3>הוספה ליומן</h3>
+        <p class="muted">סמנו מה להוסיף, הורידו את הקובץ ופתחו אותו (גוגל קלנדר: הגדרות ← ייבוא; אייפון ו-Outlook: פשוט לפתוח את הקובץ). לכל פריט נוספת תזכורת יום לפני.</p>
+        <ul id="cal-list" class="cal-list"></ul>
+        <div class="cal-actions">
+          <button id="cal-download" class="primary" type="button">הורדת קובץ יומן</button>
+          <button id="cal-close" class="link" type="button">סגירה</button>
+          <span id="cal-msg" class="muted"></span>
         </div>
       </div>
 

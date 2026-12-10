@@ -155,10 +155,20 @@ details.src summary { cursor: pointer; font-size: .85rem; color: var(--accent); 
 .empty { color: var(--muted); font-style: italic; padding: 4px 0; }
 .foot { margin-top: 18px; font-size: .85rem; }
 
+/* ---- calendar export */
+.cal-panel h3 { margin: 0 0 4px; }
+.cal-list { list-style: none; margin: 12px 0; padding: 0; }
+.cal-list li { padding: 6px 0; border-top: 1px solid var(--line); }
+.cal-list li:first-child { border-top: none; }
+.cal-list label { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+.cal-list .cal-when { color: var(--muted); font-size: .9rem; white-space: nowrap; }
+.cal-list .past { color: var(--muted); }
+.cal-actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+
 /* ---- print: just the summary, with sources expanded */
 @media print {
   :root { background: #fff; }
-  .top .tagline, #step-upload, #step-options, #step-loading, .actions, .error { display: none !important; }
+  .top .tagline, #cal-panel, #step-upload, #step-options, #step-loading, .actions, .error { display: none !important; }
   .grid { grid-template-columns: 1fr; }
   .card { break-inside: avoid; border-color: #ccc; }
   details.src summary { display: none; }

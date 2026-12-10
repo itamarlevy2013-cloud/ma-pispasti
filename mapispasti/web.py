@@ -12,6 +12,8 @@ API:
                        -> {chat_id, format, senders, first_date, last_date, message_count}
   POST /api/summarize  body: {"chat_id", "me", "since": "YYYY-MM-DD" | null}
                        -> the summary JSON (see summarize.py)
+  POST /api/ics        body: {"items": [{title, date, time, location, description}]}
+                       -> a calendar file (.ics) to import
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import summarize as S
+from .ics import IcsError, build_ics
 from .parser import ChatParseError, ParsedChat, parse_bytes
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -132,6 +135,8 @@ def make_handler(store: ChatStore, engine: str, summarize_fn=S.summarize):
                 return self._upload()
             if path == "/api/summarize":
                 return self._summarize()
+            if path == "/api/ics":
+                return self._ics()
             self._error(HTTPStatus.NOT_FOUND, "לא נמצא")
 
         def _upload(self):
@@ -168,6 +173,24 @@ def make_handler(store: ChatStore, engine: str, summarize_fn=S.summarize):
             except S.SummaryError as e:
                 return self._error(HTTPStatus.BAD_GATEWAY, str(e))
             self._json(HTTPStatus.OK, result)
+
+        def _ics(self):
+            raw = self._body()
+            if raw is None:
+                return
+            try:
+                items = json.loads(raw or b"{}").get("items") or []
+                body = build_ics(items).encode("utf-8")
+            except (json.JSONDecodeError, AttributeError, TypeError):
+                return self._error(HTTPStatus.BAD_REQUEST, "בקשה לא תקינה")
+            except IcsError as e:
+                return self._error(HTTPStatus.BAD_REQUEST, str(e))
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/calendar; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="ma-pispasti.ics"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
     return Handler
 
